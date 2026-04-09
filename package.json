@@ -8,11 +8,16 @@
   "types": "dist/esm/index.d.ts",
   "exports": {
     ".": {
+      "types": "./dist/esm/index.d.ts",
       "import": "./dist/esm/index.js",
-      "require": "./dist/cjs/index.js",
-      "types": "./dist/esm/index.d.ts"
+      "require": "./dist/cjs/index.js"
     }
   },
+  "files": [
+    "dist",
+    "src",
+    "LICENSE"
+  ],
   "scripts": {
     "build": "tsc -p tsconfig.json && tsc -p tsconfig.cjs.json",
     "build:esm": "tsc -p tsconfig.json",
@@ -22,6 +27,13 @@
   },
   "keywords": ["zenon", "light-client", "spv", "momentum", "verification", "browser"],
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ZenonOrg/zenon-light-client.git"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
   "dependencies": {
     "@noble/hashes": "^1.7.1",
     "@noble/ed25519": "^2.2.3"

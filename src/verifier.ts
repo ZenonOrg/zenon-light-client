@@ -73,14 +73,20 @@ export function computeMomentumHash(m: MomentumHeader): Uint8Array {
 /**
  * Verify the Ed25519 signature on a momentum header.
  *
- * The signature is over the 32-byte computed hash.
- * Reference: go-zenon/cmd/spv-relay/relay.go — block.Signature = kp.Sign(block.Hash.Bytes())
+ * The signature is over the 32-byte computed hash (not a message digest —
+ * Ed25519 internally hashes with SHA-512 per RFC 8032).
+ *
+ * Uses verifyAsync because @noble/ed25519 v2 requires either an explicit
+ * sha512Sync setup or the async variant which uses Web Crypto internally.
+ *
+ * @param m - Momentum header with publicKey and signature fields populated.
+ * @returns true if the signature is valid for the declared hash.
  */
 export async function verifySignature(m: MomentumHeader): Promise<boolean> {
   if (!m.publicKey || m.publicKey.length !== 32) return false;
   if (!m.signature || m.signature.length !== 64) return false;
   try {
-    return ed25519.verify(m.signature, m.hash, m.publicKey);
+    return await ed25519.verifyAsync(m.signature, m.hash, m.publicKey);
   } catch {
     return false;
   }
@@ -155,17 +161,13 @@ export async function verifyMomentumChain(
     }
   }
 
-  // Verify each header individually and check chain linkage
+  // Verify each header individually and check chain linkage.
+  // Chain linkage is checked BEFORE incrementing verifiedCount so that
+  // a momentum with valid hash+sig but broken linkage is not counted.
   for (let i = 0; i < headers.length; i++) {
     const h = headers[i];
-    const result = await verifyMomentum(h);
-    if (!result.valid) {
-      errors.push(result.error!);
-      break;
-    }
-    verifiedCount++;
 
-    // Check chain linkage with previous header
+    // Check chain linkage with previous header before verifying this one
     if (i > 0) {
       const prev = headers[i - 1];
       if (!bytesEqual(h.previousHash, prev.hash)) {
@@ -179,6 +181,13 @@ export async function verifyMomentumChain(
         break;
       }
     }
+
+    const result = await verifyMomentum(h);
+    if (!result.valid) {
+      errors.push(result.error!);
+      break;
+    }
+    verifiedCount++;
   }
 
   const tip = headers[verifiedCount - 1] || headers[0];

@@ -15,22 +15,39 @@ import { verifyAccountInclusion } from './merkle.js';
 import { bytesEqual, bytesToHex, hexToBytes } from './hash.js';
 import type { MomentumHeader, AccountHeader, Checkpoint, VerifiedMomentum, Hash } from './types.js';
 
-/** Default checkpoint: Genesis momentum (height 1) — replace with a recent known-good momentum. */
+/**
+ * Default checkpoint: Placeholder genesis momentum (height 1).
+ *
+ * WARNING: This is an all-zeros placeholder. Production deployments MUST
+ * supply a real checkpoint via LightClientOptions.checkpoint — either the
+ * actual genesis hash from go-zenon or a recent known-good momentum hash
+ * obtained out-of-band. Using this default offers no security because an
+ * attacker could supply any chain starting from an all-zeros hash.
+ */
 const GENESIS_CHECKPOINT: Checkpoint = {
   height: 1n,
   hash: hexToBytes('0000000000000000000000000000000000000000000000000000000000000000'),
 };
 
+/**
+ * Configuration options for the Zenon light client.
+ *
+ * At minimum, callers must provide a nodeUrl. For production use,
+ * a verified checkpoint should also be supplied.
+ */
 export interface LightClientOptions {
-  /** WebSocket URL of a Zenon node (wss://...) */
+  /** WebSocket URL of a Zenon node (e.g., "wss://node.zenon.org:35998"). */
   nodeUrl: string;
-  /** Starting checkpoint. The client trusts this and verifies everything after it. */
+  /**
+   * Starting checkpoint. The client trusts this and verifies everything after it.
+   * If omitted, the insecure all-zeros placeholder is used — see GENESIS_CHECKPOINT.
+   */
   checkpoint?: Checkpoint;
-  /** How many headers to fetch per batch (max 1024 on most nodes). */
+  /** How many headers to fetch per RPC batch (max 1024 on most nodes). Default: 100. */
   batchSize?: number;
-  /** WebSocket factory — provide for Node.js (e.g., from the `ws` package). */
+  /** WebSocket factory — provide for Node.js (e.g., `(url) => new (require('ws'))(url)`). */
   wsFactory?: WebSocketFactory;
-  /** Callback for sync progress. */
+  /** Callback for sync progress reporting. */
   onProgress?: (synced: bigint, target: bigint) => void;
 }
 
@@ -145,7 +162,12 @@ export class ZenonLightClient {
     return verifyAccountInclusion(target, verifiedHeader.content, expectedContentHash);
   }
 
-  /** Get a verified momentum header by height. */
+  /**
+   * Get a verified momentum header by height.
+   *
+   * @param height - Momentum height to look up.
+   * @returns Verified momentum data, or undefined if that height has not been synced.
+   */
   getVerifiedMomentum(height: bigint): VerifiedMomentum | undefined {
     const h = this.headers.get(height);
     if (!h) return undefined;
@@ -159,12 +181,12 @@ export class ZenonLightClient {
     };
   }
 
-  /** Get the current verified tip. */
+  /** Get the current verified tip height and hash (hex-encoded). */
   getTip(): { height: bigint; hash: string } {
     return { height: this.tipHeight, hash: bytesToHex(this.tipHash) };
   }
 
-  /** Get the total number of verified headers stored. */
+  /** Get the total number of verified momentum headers stored in memory. */
   getVerifiedCount(): number {
     return this.headers.size;
   }

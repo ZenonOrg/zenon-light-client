@@ -39,6 +39,13 @@ interface PendingRequest {
   reject: (err: Error) => void;
 }
 
+/**
+ * Minimal JSON-RPC 2.0 client for Zenon nodes over WebSocket.
+ *
+ * Handles request/response correlation, timeouts, and automatic
+ * cleanup on disconnect. All data returned is unverified — the
+ * caller (ZenonLightClient) is responsible for cryptographic checks.
+ */
 export class ZenonRpc {
   private ws: WebSocketLike | null = null;
   private requestId = 0;
@@ -47,13 +54,20 @@ export class ZenonRpc {
   private url: string;
   private wsFactory: WebSocketFactory;
 
+  /**
+   * @param url - WebSocket URL of the Zenon node (e.g., "wss://node.zenon.org:35998").
+   * @param wsFactory - Optional factory to create WebSocket instances (required in Node.js).
+   */
   constructor(url: string, wsFactory?: WebSocketFactory) {
     this.url = url;
     // Default: use the global WebSocket (browser) or require a factory (Node.js)
     this.wsFactory = wsFactory ?? ((u: string) => new WebSocket(u) as unknown as WebSocketLike);
   }
 
-  /** Connect to the Zenon node. */
+  /**
+   * Open the WebSocket connection to the Zenon node.
+   * Resolves when the connection is established; rejects on error.
+   */
   async connect(): Promise<void> {
     return new Promise((resolve, reject) => {
       this.ws = this.wsFactory(this.url);
@@ -100,7 +114,14 @@ export class ZenonRpc {
     }
   }
 
-  /** Send a JSON-RPC request and await the response. */
+  /**
+   * Send a JSON-RPC 2.0 request and await the response.
+   *
+   * @param method - RPC method name (e.g., "ledger.getFrontierMomentum").
+   * @param params - Positional parameters for the method.
+   * @returns The `result` field from the JSON-RPC response.
+   * @throws On timeout (30s), connection loss, or RPC-level error.
+   */
   private async call(method: string, params: unknown[] = []): Promise<unknown> {
     if (!this.ws || !this.connected) {
       throw new Error('Not connected');
@@ -119,20 +140,30 @@ export class ZenonRpc {
     });
   }
 
-  /** Get the latest momentum. */
+  /** Fetch the latest (frontier) momentum header from the node. */
   async getFrontierMomentum(): Promise<MomentumHeader> {
     const raw = await this.call('ledger.getFrontierMomentum') as Record<string, unknown>;
     return parseMomentumRpc(raw);
   }
 
-  /** Get a batch of momentums starting from a height. */
+  /**
+   * Fetch a batch of momentum headers starting from a given height.
+   *
+   * @param height - Starting momentum height (inclusive).
+   * @param count - Maximum number of headers to return.
+   */
   async getMomentumsByHeight(height: bigint, count: number): Promise<MomentumHeader[]> {
     const raw = await this.call('ledger.getMomentumsByHeight', [Number(height), count]) as Record<string, unknown>;
     const list = (raw as { list?: unknown[] }).list ?? [];
     return list.map((m) => parseMomentumRpc(m as Record<string, unknown>));
   }
 
-  /** Get detailed momentums (with account blocks) starting from a height. */
+  /**
+   * Fetch detailed momentums (momentum + account blocks) starting from a given height.
+   *
+   * @param height - Starting momentum height (inclusive).
+   * @param count - Maximum number of entries to return.
+   */
   async getDetailedMomentumsByHeight(height: bigint, count: number): Promise<{
     momentum: MomentumHeader;
     accountBlocks: unknown[];
